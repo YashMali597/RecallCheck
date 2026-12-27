@@ -13,6 +13,7 @@
 </head>
 <body>
   <h1>RecallCheck</h1>
+  <p id="freshness">Loading recall data...</p>
   <form id="form">
     <label>Product name <input id="name"></label>
     <label>Barcode <input id="barcode" inputmode="numeric"></label>
@@ -30,7 +31,21 @@
       parent.append(element);
       return element;
     }
-
+        async function showFreshness() {
+      const line = document.getElementById("freshness");
+      try {
+        const response = await fetch("/health");
+        if (!response.ok) throw new Error(response.status);
+        const data = await response.json();
+        line.textContent = `${data.recalls} recalls loaded. Newest: ${data.newest_recall}.`;
+        if (data.stale) {
+          line.textContent = `WARNING: this data is ${data.days_old} days old. Newer recalls may be missing. ` + line.textContent;
+        }
+      } catch {
+        line.textContent = "WARNING: could not tell how old the recall data is.";
+      }
+    }
+    showFreshness();
     document.getElementById("form").onsubmit = async (event) => {
       event.preventDefault();
       answer.textContent = "Checking...";

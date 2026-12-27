@@ -44,6 +44,7 @@ if os.path.exists("recalls.json"):
 
 if len(recalls) < len(old) * 0.5:
     print("WARNING: only", len(recalls), "today, but we already had", len(old))
+    raise SystemExit("WARNING: far fewer recalls than usual. Please check.")
 
 combined = merge(old, recalls)
 
