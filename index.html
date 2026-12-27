@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RecallCheck</title>
+  <style>
+    body { font: 18px/1.5 system-ui; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    input, button { font: inherit; padding: 0.6rem; width: 100%; box-sizing: border-box; margin: 0.3rem 0 1rem; }
+    button { background: #14532d; color: white; border: 0; border-radius: 6px; }
+    .recall { border: 1px solid #bbb; border-radius: 6px; padding: 0.5rem 1rem; margin: 1rem 0; }
+  </style>
+</head>
+<body>
+  <h1>RecallCheck</h1>
+  <form id="form">
+    <label>Product name <input id="name"></label>
+    <label>Barcode <input id="barcode" inputmode="numeric"></label>
+    <button>Check</button>
+  </form>
+  <div id="answer" aria-live="polite"></div>
+  <p><b>No match does not mean safe.</b> This checks FDA recalls only. Most meat and poultry recalls come from USDA. Always compare the package.</p>
+
+  <script>
+    const answer = document.getElementById("answer");
+
+    function add(parent, tag, text) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      parent.append(element);
+      return element;
+    }
+
+    document.getElementById("form").onsubmit = async (event) => {
+      event.preventDefault();
+      answer.textContent = "Checking...";
+      const query = new URLSearchParams({
+        name: document.getElementById("name").value,
+        barcode: document.getElementById("barcode").value,
+      });
+
+      try {
+        const response = await fetch("/check?" + query);
+        if (!response.ok) throw new Error(response.status);
+        const data = await response.json();
+        answer.textContent = "";
+        add(answer, "h2", data.result);
+        if (data.warning) add(answer, "p", data.warning);
+        for (const recall of data.recalls) {
+          const box = add(answer, "div", "");
+          box.className = "recall";
+          add(box, "p", "Product: " + recall.product_description);
+          add(box, "p", "Codes to compare: " + recall.code_info);
+          add(box, "p", "Reason: " + recall.reason_for_recall);
+        }
+      } catch {
+        answer.textContent = "Something went wrong, so this item was NOT checked. Please try again.";
+      }
+    };
+  </script>
+</body>
+</html>
