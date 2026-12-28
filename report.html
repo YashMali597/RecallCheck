@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Report - RecallCheck</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><div class="bar" id="bar"></div></header>
+  <main>
+    <h1>Decision report</h1>
+    <p class="soft">The newest 100 decisions for the filter you choose.</p>
+    <label for="filter">Show</label>
+    <select id="filter" autocomplete="off">
+      <option value="">All decisions</option>
+      <option value="discarded">Discarded</option>
+      <option value="kept">Kept</option>
+      <option value="unsure">Unsure</option>
+    </select>
+    <p id="message" role="status"></p>
+    <div id="report"></div>
+  </main>
+  <script src="/common.js"></script>
+  <script>
+    const COLUMNS = ["When", "Who", "Item", "Decision", "Recall"];
+    let latest = 0;
+
+    async function showReport() {
+      const mine = ++latest, report = get("report"), message = get("message"), choice = get("filter").value;
+      report.textContent = "";
+      message.className = "";
+      message.textContent = "Loading...";
+      try {
+        const rows = await ask("/report" + (choice ? "?decision=" + choice : ""));
+        if (mine !== latest) return;
+        message.textContent = rows.length === 1 ? "1 decision" : `${rows.length} decisions`;
+        if (!rows.length) return;
+        const table = add(report, "table");
+        const head = add(add(table, "thead"), "tr");
+        for (const title of COLUMNS) add(head, "th", title).scope = "col";
+        const body = add(table, "tbody");
+        for (const row of rows) {
+          const line = add(body, "tr");
+          const values = [new Date(row.when).toLocaleString(), row.who, row.item, row.decision, row.recall];
+          values.forEach((value, i) => { add(line, "td", value).dataset.label = COLUMNS[i]; });
+        }
+      } catch (error) {
+        if (mine !== latest) return;
+        message.className = "warning";
+        message.textContent = "Could not load the report. " + error.message;
+      }
+    }
+    get("filter").onchange = showReport;
+    // Runs when the page opens, and again if the person changes or signs out.
+    document.addEventListener("person", showReport);
+  </script>
+</body>
+</html>

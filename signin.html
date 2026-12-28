@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - RecallCheck</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><div class="bar" id="bar"></div></header>
+  <main>
+    <h1>Staff sign in</h1>
+    <p class="soft">You only need this to record decisions. <a href="/">Checking an item</a> needs no sign-in.</p>
+    <!-- method="post" keeps the password out of the web address if the script fails to load -->
+    <form id="login" method="post" novalidate>
+      <label for="user">Name</label>
+      <input id="user" autocomplete="username" spellcheck="false" maxlength="200">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" maxlength="200">
+      <button type="button" id="show" class="link" aria-controls="password">Show password</button>
+      <p id="error" class="error" role="alert"></p>
+      <button id="submit" class="wide">Sign in</button>
+    </form>
+  </main>
+  <script src="/common.js"></script>
+  <script>
+    function showPassword(visible) {
+      get("password").type = visible ? "text" : "password";
+      get("show").textContent = visible ? "Hide password" : "Show password";
+    }
+    get("show").onclick = () => showPassword(get("password").type === "password");
+
+    get("login").onsubmit = async (event) => {
+      event.preventDefault();
+      const button = get("submit"), name = get("user").value.trim(), password = get("password").value;
+      get("error").textContent = "";
+      if (!name || !password) {
+        get("error").textContent = "Please type your name and password.";
+        get(name ? "password" : "user").focus();
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Signing in...";
+      showPassword(false);
+      try {
+        await send("/signin", { name, password });
+        location.assign("/");
+      } catch (error) {
+        get("error").textContent = "Not signed in. " + error.message;
+        get("password").value = "";
+        get("password").focus();
+        button.disabled = false;
+        button.textContent = "Sign in";
+      }
+    };
+  </script>
+</body>
+</html>

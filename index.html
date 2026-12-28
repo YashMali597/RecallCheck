@@ -4,73 +4,145 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RecallCheck</title>
-  <style>
-    body { font: 18px/1.5 system-ui; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-    input, button { font: inherit; padding: 0.6rem; width: 100%; box-sizing: border-box; margin: 0.3rem 0 1rem; }
-    button { background: #14532d; color: white; border: 0; border-radius: 6px; }
-    .recall { border: 1px solid #bbb; border-radius: 6px; padding: 0.5rem 1rem; margin: 1rem 0; }
-  </style>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <h1>RecallCheck</h1>
-  <p id="freshness">Loading recall data...</p>
-  <form id="form">
-    <label>Product name <input id="name"></label>
-    <label>Barcode <input id="barcode" inputmode="numeric"></label>
-    <button>Check</button>
-  </form>
-  <div id="answer" aria-live="polite"></div>
-  <p><b>No match does not mean safe.</b> This checks FDA recalls only. Most meat and poultry recalls come from USDA. Always compare the package.</p>
+  <header><div class="bar" id="bar"></div></header>
+  <main>
+    <h1>Check an item</h1>
+    <p id="freshness" class="soft">Loading recall data...</p>
 
+    <form id="form">
+      <label for="name">Item name</label>
+      <input id="name" autocomplete="off" maxlength="200">
+      <label for="barcode">Barcode</label>
+      <input id="barcode" inputmode="numeric" autocomplete="off" maxlength="50">
+      <div class="row">
+        <button>Check</button>
+        <button type="button" id="reset" class="quiet">Reset</button>
+      </div>
+    </form>
+
+    <div id="answer" role="status"></div>
+    <div id="recalls"></div>
+
+    <p class="note"><b>No match does not mean safe.</b> This checks FDA recalls only. Most meat and poultry recalls come from USDA. Always compare the package.</p>
+  </main>
+  <script src="/common.js"></script>
   <script>
-    const answer = document.getElementById("answer");
+    const KINDS = {
+      "BARCODE MATCH": { icon: "!", look: "barcode", help: "This barcode is in a recall notice. Compare the lot codes with the package." },
+      "POSSIBLE MATCH": { icon: "?", look: "possible", help: "The name is similar to the recalls below. Compare the product and lot codes with the package." },
+      "NO MATCH FOUND": { icon: "0", look: "none", help: "We found no FDA recall for what you typed. No match does not mean safe." },
+      "NOT CHECKED": { icon: "×", look: "unchecked", help: "This item was NOT checked." },
+    };
+    let latest = 0;  // counts checks, so a slow old answer cannot replace a newer one
 
-    function add(parent, tag, text) {
-      const element = document.createElement(tag);
-      element.textContent = text;
-      parent.append(element);
-      return element;
-    }
-        async function showFreshness() {
-      const line = document.getElementById("freshness");
+    async function showFreshness() {
+      const line = get("freshness");
       try {
-        const response = await fetch("/health");
-        if (!response.ok) throw new Error(response.status);
-        const data = await response.json();
-        line.textContent = `${data.recalls} recalls loaded. Newest: ${data.newest_recall}.`;
-        if (data.stale) {
-          line.textContent = `WARNING: this data is ${data.days_old} days old. Newer recalls may be missing. ` + line.textContent;
-        }
+        const data = await ask("/health");
+        const warning = data.stale ? `WARNING: this data is ${data.days_old} days old. Newer recalls may be missing. ` : "";
+        line.textContent = `${warning}${data.recalls} recalls loaded. Newest: ${data.newest_recall}.`;
+        if (data.stale) line.className = "warning";
       } catch {
         line.textContent = "WARNING: could not tell how old the recall data is.";
+        line.className = "warning";
       }
     }
     showFreshness();
-    document.getElementById("form").onsubmit = async (event) => {
-      event.preventDefault();
-      answer.textContent = "Checking...";
-      const query = new URLSearchParams({
-        name: document.getElementById("name").value,
-        barcode: document.getElementById("barcode").value,
-      });
 
+    function clearAnswer() {
+      get("answer").textContent = "";
+      get("recalls").textContent = "";
+    }
+
+    function showResult(result, item, message) {
+      const kind = KINDS[result] || { icon: "?", look: "unchecked", help: "" };
+      const box = add(get("answer"), "div", "", "result " + kind.look);
+      add(box, "span", kind.icon, "icon").setAttribute("aria-hidden", "true");
+      const words = add(box, "div");
+      add(words, "h2", result);
+      if (item) add(words, "p", "You typed: " + item, "soft").style.overflowWrap = "anywhere";
+      add(words, "p", kind.help);
+      if (message) add(words, "p", message, "warning");
+      box.scrollIntoView({ block: "nearest" });
+    }
+
+    function showRecall(recall, item) {
+      const box = add(get("recalls"), "article", "", "recall");
+      add(box, "h3", "Product");
+      add(box, "p", recall.product_description);
+      add(box, "h3", "Lot codes to compare");
+      const codes = add(box, "p", recall.code_info || "None listed", "codes");
+      if (codes.scrollHeight > codes.clientHeight) codes.tabIndex = 0;  // lets the keyboard scroll long lists
+      add(box, "h3", "Reason");
+      add(box, "p", recall.reason_for_recall || "None listed");
+      const staff = add(box, "div", "", "staff");
+      staff.drawButtons = () => drawButtons(staff, recall, item);
+      staff.drawButtons();
+    }
+
+    function drawButtons(staff, recall, item) {
+      staff.textContent = "";
+      if (!person) return;
+      add(staff, "h3", "What did you do with it?");
+      const row = add(staff, "div", "", "choices");
+      const note = add(staff, "p");
+      note.setAttribute("role", "status");
+      const buttons = ["discarded", "kept", "unsure"].map((decision) => {
+        const button = add(row, "button", decision[0].toUpperCase() + decision.slice(1), "quiet");
+        button.setAttribute("aria-pressed", "false");
+        button.onclick = async () => {
+          buttons.forEach((each) => { each.disabled = true; });
+          note.className = "";
+          note.textContent = "Saving...";
+          try {
+            const saved = await send("/decisions", { recall_number: recall.recall_number || "no number", item, decision });
+            note.textContent = `Saved: ${decision}, by ${saved.by}.`;
+            buttons.forEach((each) => each.setAttribute("aria-pressed", String(each === button)));
+          } catch (error) {
+            note.className = "warning";
+            note.textContent = "NOT saved. " + error.message;
+            if (error.status === 401) { person = null; drawHeader(); }
+          }
+          buttons.forEach((each) => { each.disabled = false; });
+        };
+        return button;
+      });
+    }
+
+    // Signing in or out changes whether the decision buttons are shown.
+    document.addEventListener("person", () => {
+      document.querySelectorAll(".staff").forEach((staff) => staff.drawButtons());
+    });
+
+    get("form").onsubmit = async (event) => {
+      event.preventDefault();
+      const mine = ++latest;
+      const name = get("name").value.trim(), barcode = get("barcode").value.trim();
+      const typed = [name, barcode].filter(Boolean).join(", ");
+      clearAnswer();
+      add(get("answer"), "p", "Checking...");
       try {
-        const response = await fetch("/check?" + query);
-        if (!response.ok) throw new Error(response.status);
-        const data = await response.json();
-        answer.textContent = "";
-        add(answer, "h2", data.result);
-        if (data.warning) add(answer, "p", data.warning);
-        for (const recall of data.recalls) {
-          const box = add(answer, "div", "");
-          box.className = "recall";
-          add(box, "p", "Product: " + recall.product_description);
-          add(box, "p", "Codes to compare: " + recall.code_info);
-          add(box, "p", "Reason: " + recall.reason_for_recall);
-        }
+        const data = await ask("/check?" + new URLSearchParams({ name, barcode }));
+        if (mine !== latest) return;
+        clearAnswer();
+        showResult(data.result, typed, data.warning);
+        for (const recall of data.recalls) showRecall(recall, (name || barcode).slice(0, 200));
       } catch {
-        answer.textContent = "Something went wrong, so this item was NOT checked. Please try again.";
+        if (mine !== latest) return;
+        clearAnswer();
+        showResult("NOT CHECKED", typed, "Something went wrong. Please try again.");
       }
+    };
+
+    get("reset").onclick = () => {
+      latest++;  // ignore any check that is still running
+      get("name").value = "";
+      get("barcode").value = "";
+      clearAnswer();
+      get("name").focus();
     };
   </script>
 </body>
