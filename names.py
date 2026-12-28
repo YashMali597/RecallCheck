@@ -2,6 +2,7 @@ import json
 import math
 import re
 from collections import Counter
+import difflib
 
 SHORT_FORMS = {"pb": "peanut butter"}
 
@@ -36,9 +37,17 @@ for group in recall_words:
 def weight(word):
     return 1 + math.log(len(recalls) / max(how_often[word], 1))
 
+common_words = [word for word, count in how_often.items() if count >= 3]
 
-def find_by_name(name, how_many=5):
-    wanted = words(name)
+
+def fix_spelling(word):
+    if how_often[word] > 0:
+        return word
+    close = difflib.get_close_matches(word, common_words, n=1, cutoff=0.85)
+    return close[0] if close else word
+
+def find_by_name(name, how_many=5, cutoff=0.6):
+    wanted = {fix_spelling(word) for word in words(name)}
     if not wanted:
         return []
 
@@ -47,8 +56,9 @@ def find_by_name(name, how_many=5):
     for recall, have, title in zip(recalls, recall_words, title_words):
         anywhere = sum(weight(word) for word in wanted & have) / full
         in_title = sum(weight(word) for word in wanted & title) / full
-        if anywhere >= 0.5:
-            scored.append(((anywhere + in_title) / 2, recall))
+        score = (anywhere + in_title) / 2
+        if anywhere >= 0.5 and score >= cutoff:
+            scored.append((score, recall))
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return scored[:how_many]
